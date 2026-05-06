@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Neo Zeong — variant compare</title>
+<style>
+:root {
+  --bg: #0e0f12; --panel: #181a20; --text: #eaeaea; --muted: #9aa0a6;
+  --accent: #c5302c; --added: #2dbd6e; --removed: #b03030; --diff-up: #d4a23a;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 24px;
+  font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg); color: var(--text);
+}
+.toggle-bar {
+  position: sticky; top: 0; z-index: 10;
+  max-width: 1280px; margin: 0 auto 24px;
+  background: linear-gradient(180deg, rgba(14,15,18,.95), rgba(14,15,18,.85));
+  backdrop-filter: blur(8px);
+  padding: 12px 16px; border-radius: 12px; border: 1px solid #2a2d36;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.toggle-bar .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+.toggle-btn {
+  background: var(--panel); color: var(--text); border: 1px solid #333;
+  padding: 8px 18px; border-radius: 8px; cursor: pointer; font-size: 14px;
+  font-weight: 600; transition: all .15s;
+}
+.toggle-btn:hover { border-color: var(--accent); }
+.toggle-btn.active {
+  background: var(--accent); color: white; border-color: var(--accent);
+  box-shadow: 0 2px 12px rgba(197,48,44,.4);
+}
+.legend { display: flex; gap: 14px; font-size: 11px; color: var(--muted); margin-left: auto; flex-wrap: wrap; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.legend .kept i { background: #444; }
+.legend .added i { background: var(--added); }
+.legend .removed i { background: var(--removed); }
+.legend .delta i { background: var(--diff-up); }
+
+.deck-pane { display: none; }
+body[data-active="mono-red"] .deck-pane[data-deck="mono-red"],
+body[data-active="white-splash"] .deck-pane[data-deck="white-splash"] {
+  display: block;
+}
+
+header { max-width: 1280px; margin: 0 auto 24px; }
+h1 { margin: 0 0 4px; font-size: 26px; }
+.variant-tag {
+  font-size: 13px; vertical-align: middle; background: #2a2d36;
+  padding: 4px 10px; border-radius: 999px; color: var(--muted); margin-left: 8px;
+}
+.tagline { color: var(--muted); margin-bottom: 16px; }
+.stats { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.stat-box { background: var(--panel); padding: 12px 16px; border-radius: 8px; border-left: 3px solid var(--accent); }
+.stat-box b { font-size: 20px; }
+.chip { display: inline-block; background: #222831; padding: 4px 10px; border-radius: 999px; margin: 2px 0; font-size: 12px; }
+.curve { display: flex; gap: 6px; align-items: flex-end; height: 170px; background: var(--panel); padding: 12px; border-radius: 8px; margin-bottom: 16px; }
+.bar-col { display: flex; flex-direction: column; align-items: center; flex: 1; }
+.bar { width: 100%; background: linear-gradient(180deg, var(--accent), #6a1a18); border-radius: 4px 4px 0 0; }
+.bar-n { font-size: 12px; color: var(--text); margin-top: 2px; min-height: 14px; }
+.bar-c { font-size: 11px; color: var(--muted); }
+
+main { max-width: 1280px; margin: 0 auto; }
+section { margin-bottom: 32px; }
+section h2 { font-size: 18px; margin: 0 0 12px; border-bottom: 1px solid #2a2d36; padding-bottom: 6px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.grid-removed { opacity: 0.55; }
+.removed-section h2 { color: var(--removed); border-bottom-color: rgba(176,48,48,.3); }
+
+.card {
+  background: var(--panel); border-radius: 8px; overflow: hidden;
+  border: 2px solid #444; display: flex; flex-direction: column;
+  transition: transform .12s; position: relative; cursor: pointer;
+}
+.card:hover { transform: translateY(-2px); }
+.card[data-diff="added"] { box-shadow: 0 0 0 2px var(--added) inset; }
+.card[data-diff="removed"] { box-shadow: 0 0 0 2px var(--removed) inset; filter: grayscale(0.7); }
+.card[data-diff="increased"], .card[data-diff="decreased"] { box-shadow: 0 0 0 2px var(--diff-up) inset; }
+
+.diff-tag {
+  position: absolute; top: -10px; left: 6px; font-size: 10px;
+  padding: 2px 8px; border-radius: 999px; font-weight: bold; color: white; display: none;
+}
+.card[data-diff="added"] .diff-tag { display: inline-block; background: var(--added); }
+.card[data-diff="added"] .diff-tag::before { content: "NEW"; }
+.card[data-diff="removed"] .diff-tag { display: inline-block; background: var(--removed); }
+.card[data-diff="removed"] .diff-tag::before { content: "CUT"; }
+.card[data-diff="increased"] .diff-tag { display: inline-block; background: var(--diff-up); color: #1a1a1a; }
+.card[data-diff="increased"] .diff-tag::before { content: "+"; }
+.card[data-diff="decreased"] .diff-tag { display: inline-block; background: var(--diff-up); color: #1a1a1a; }
+.card[data-diff="decreased"] .diff-tag::before { content: "-"; }
+
+.thumb { background: #000; aspect-ratio: 5/7; display: flex; align-items: center; justify-content: center; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.missing-thumb { font-size: 48px; color: #444; }
+.meta { padding: 8px; position: relative; }
+.count {
+  position: absolute; top: -16px; right: 6px; background: var(--accent);
+  color: white; font-weight: bold; border-radius: 999px; padding: 2px 10px;
+  font-size: 13px; box-shadow: 0 2px 6px rgba(0,0,0,.5);
+}
+.chips { display: flex; gap: 4px; margin-bottom: 4px; flex-wrap: wrap; }
+.cost, .lvl, .stat { background: #2a2d36; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+.cost { background: #4a3a1c; color: #ffd166; }
+.lvl { background: #1c3a4a; color: #6ec1ff; }
+.stat { background: #4a1c2c; color: #ff9ab0; }
+.name { display: block; font-weight: 600; font-size: 13px; line-height: 1.2; }
+.ctype { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.alt-mark {
+  position: absolute; top: 4px; left: 4px; background: rgba(0,0,0,.55);
+  color: #ffd166; font-size: 10px; font-weight: bold; padding: 2px 6px;
+  border-radius: 4px; display: none; pointer-events: none;
+}
+.card.has-alt-active .alt-mark { display: block; }
+
+footer { max-width: 1280px; margin: 32px auto 0; color: var(--muted); font-size: 12px; border-top: 1px solid #2a2d36; padding-top: 16px; }
+
+/* Lightbox */
+.lightbox {
+  position: fixed; inset: 0; background: rgba(0,0,0,.85);
+  display: none; z-index: 100; align-items: center; justify-content: center;
+  padding: 24px; backdrop-filter: blur(4px);
+}
+.lightbox.open { display: flex; }
+.lightbox-inner {
+  background: var(--panel); border-radius: 16px; max-width: 1100px;
+  width: 100%; max-height: 90vh; overflow: auto; padding: 24px;
+  display: grid; grid-template-columns: minmax(260px, 380px) 1fr;
+  gap: 24px; position: relative;
+  box-shadow: 0 20px 80px rgba(0,0,0,.6);
+}
+@media (max-width: 720px) {
+  .lightbox-inner { grid-template-columns: 1fr; }
+}
+.lightbox-close {
+  position: absolute; top: 12px; right: 16px; background: transparent;
+  color: var(--muted); border: none; font-size: 32px; cursor: pointer;
+  line-height: 1; padding: 0;
+}
+.lightbox-close:hover { color: var(--text); }
+.lb-img-wrap { display: flex; flex-direction: column; gap: 8px; }
+.lb-img { background: #000; border-radius: 0 8px 8px 8px; overflow: hidden; aspect-ratio: 5/7; }
+.lb-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.lb-info h2 { margin: 0 0 4px; font-size: 22px; }
+.lb-id { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+.lb-chips { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.lb-line { font-size: 13px; margin-bottom: 6px; color: #cfd1d6; }
+.lb-line b { color: var(--muted); font-weight: 600; }
+.lb-effect {
+  background: #11131a; border-left: 3px solid var(--accent); padding: 12px;
+  border-radius: 0 6px 6px 0; margin: 12px 0; font-size: 13px; line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* Variant tabs (above the image) */
+.lb-tabs {
+  display: flex; gap: 2px; padding: 0 4px;
+  border-bottom: 2px solid var(--accent);
+  overflow-x: auto; min-height: 36px;
+}
+.lb-tabs::-webkit-scrollbar { height: 6px; }
+.lb-tabs::-webkit-scrollbar-thumb { background: #2a2d36; border-radius: 3px; }
+.lb-tab {
+  background: #11131a; color: var(--muted);
+  border: 1px solid #2a2d36; border-bottom: none;
+  border-radius: 8px 8px 0 0; padding: 8px 16px;
+  cursor: pointer; font-size: 12px; font-weight: 600; font-family: inherit;
+  position: relative; top: 2px; white-space: nowrap;
+  transition: color .12s, background .12s;
+}
+.lb-tab:hover { color: var(--text); background: #1a1d24; }
+.lb-tab.active {
+  background: var(--accent); color: white; border-color: var(--accent);
+  z-index: 1; cursor: default;
+}
+.lb-tab .rarity-mini {
+  display: inline-block; margin-left: 6px; padding: 1px 5px;
+  background: rgba(255,255,255,.12); border-radius: 4px; font-size: 10px;
+}
+.lb-img-actions {
+  display: flex; justify-content: flex-end; min-height: 22px;
+}
+.lb-reset {
+  background: transparent; color: var(--muted); border: 1px solid #333;
+  padding: 4px 10px; border-radius: 6px; font-size: 11px; cursor: pointer;
+  font-family: inherit;
+}
+.lb-reset:hover { color: var(--text); border-color: var(--muted); }
+.lb-reset[hidden] { display: none !important; }
+</style>
+</head>
+<body data-active="white-splash">
+
+<div class="toggle-bar">
+  <span class="label">Variante:</span>
+  <button class="toggle-btn" data-target="mono-red">Mono-Red</button>
+  <button class="toggle-btn active" data-target="white-splash">+ White splash</button>
+  <div class="legend">
+    <span class="kept"><i></i>kept</span>
+    <span class="added"><i></i>NEW</span>
+    <span class="removed"><i></i>CUT</span>
+    <span class="delta"><i></i>+/-</span>
+  </div>
+</div>
+
+<div class="deck-pane" data-deck="mono-red">
+  <header>
+    <h1>Phantom Aria Frontal <span class="variant-tag">Mono-Red</span></h1>
+    <p class="tagline">Solo rosso. Pressione massima, motore Neo Zeon a piena densità (40/50).</p>
+    <div class="stats">
+      <div class="stat-box">Main <b>50</b> &middot; Resource <b>10</b></div>
+      <div class="stat-box">Avg cost <b>2.56</b></div>
+    </div>
+    <div style="margin-bottom:8px"><b style="color:var(--muted)">Colori:</b> <span class="chip" style="border-left:3px solid #c5302c">Red: <b>50</b></span></div>
+    <div style="margin-bottom:8px"><b style="color:var(--muted)">Tipi:</b> <span class="chip">UNIT: <b>28</b></span> <span class="chip">PILOT: <b>8</b></span> <span class="chip">COMMAND: <b>10</b></span> <span class="chip">BASE: <b>4</b></span></div>
+    <div style="margin-bottom:16px"><b style="color:var(--muted)">Top traits:</b> <span class="chip">Neo Zeon: <b>40</b></span> <span class="chip">Cyber-Newtype: <b>6</b></span> <span class="chip">Newtype: <b>6</b></span> <span class="chip">Zeon: <b>4</b></span> <span class="chip">Warship: <b>2</b></span> <span class="chip">Stronghold: <b>2</b></span></div>
+    <div class="curve"><div class="bar-col"><div class="bar" style="height:4px"></div><div class="bar-n"></div><div class="bar-c">0</div></div><div class="bar-col"><div class="bar" style="height:89px"></div><div class="bar-n">14</div><div class="bar-c">1</div></div><div class="bar-col"><div class="bar" style="height:140px"></div><div class="bar-n">22</div><div class="bar-c">2</div></div><div class="bar-col"><div class="bar" style="height:25px"></div><div class="bar-n">4</div><div class="bar-c">3</div></div><div class="bar-col"><div class="bar" style="height:4px"></div><div class="bar-n"></div><div class="bar-c">4</div></div><div class="bar-col"><div class="bar" style="height:38px"></div><div class="bar-n">6</div><div class="bar-c">5</div></div><div class="bar-col"><div class="bar" style="height:12px"></div><div class="bar-n">2</div><div class="bar-c">6</div></div><div class="bar-col"><div class="bar" style="height:4px"></div><div class="bar-n"></div><div class="bar-c">7</div></div><div class="bar-col"><div class="bar" style="height:12px"></div><div class="bar-n">2</div><div class="bar-c">8</div></div></div>
+  </header>
+  <main><section><h2>UNITs (28)</h2><div class="grid">
+        <div class="card" data-cardbase="GD04-033" data-diff="kept" style="border-color: #c5302c;" title="GD04-033 — Neo Zeong (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-033.webp" alt="Neo Zeong" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">8</span><span class="lvl">L9</span><span class="stat">6/7</span></div>
+            <span class="name">Neo Zeong</span>
+            <span class="ctype">UNIT · <span class="vid">GD04-033</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-001" data-diff="kept" style="border-color: #c5302c;" title="ST03-001 — Sinanju (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-001.webp?250711" alt="Sinanju" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">5</span><span class="lvl">L6</span><span class="stat">5/4</span></div>
+            <span class="name">Sinanju</span>
+            <span class="ctype">UNIT · <span class="vid">ST03-001</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-036" data-diff="added" style="border-color: #c5302c;" title="GD02-036 — Qubeley (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-036.webp?251024" alt="Qubeley" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">5</span><span class="lvl">L7</span><span class="stat">5/5</span></div>
+            <span class="name">Qubeley</span>
+            <span class="ctype">UNIT · <span class="vid">GD02-036</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD04-039" data-diff="kept" style="border-color: #c5302c;" title="GD04-039 — Rozen Zulu (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-039.webp" alt="Rozen Zulu" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">6</span><span class="lvl">L4</span><span class="stat">4/4</span></div>
+            <span class="name">Rozen Zulu</span>
+            <span class="ctype">UNIT · <span class="vid">GD04-039</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD04-040" data-diff="kept" style="border-color: #c5302c;" title="GD04-040 — Schuzrum-Galluss (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-040.webp" alt="Schuzrum-Galluss" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L4</span><span class="stat">4/3</span></div>
+            <span class="name">Schuzrum-Galluss</span>
+            <span class="ctype">UNIT · <span class="vid">GD04-040</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-051" data-diff="kept" style="border-color: #c5302c;" title="GD01-051 — Kshatriya (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-051.webp?250711" alt="Kshatriya" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L4</span><span class="stat">3/4</span></div>
+            <span class="name">Kshatriya</span>
+            <span class="ctype">UNIT · <span class="vid">GD01-051</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-003" data-diff="increased" style="border-color: #c5302c;" title="ST03-003 — Geara Zulu (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-003.webp?250711" alt="Geara Zulu" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">3/2</span></div>
+            <span class="name">Geara Zulu</span>
+            <span class="ctype">UNIT · <span class="vid">ST03-003</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-056" data-diff="added" style="border-color: #c5302c;" title="GD01-056 — Geara Doga (Sleeves) (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-056.webp?250711" alt="Geara Doga (Sleeves)" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">2/3</span></div>
+            <span class="name">Geara Doga (Sleeves)</span>
+            <span class="ctype">UNIT · <span class="vid">GD01-056</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-002" data-diff="kept" style="border-color: #c5302c;" title="ST03-002 — Angelo&#x27;s Geara Zulu (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-002.webp?250711" alt="Angelo&#x27;s Geara Zulu" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">3</span><span class="lvl">L4</span><span class="stat">3/3</span></div>
+            <span class="name">Angelo&#x27;s Geara Zulu</span>
+            <span class="ctype">UNIT · <span class="vid">ST03-002</span></span>
+          </div>
+        </div></div></section><section><h2>PILOTs (8)</h2><div class="grid">
+        <div class="card" data-cardbase="ST03-010" data-diff="kept" style="border-color: #c5302c;" title="ST03-010 — Full Frontal (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-010.webp?250711" alt="Full Frontal" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L6</span><span class="stat">2/2</span></div>
+            <span class="name">Full Frontal</span>
+            <span class="ctype">PILOT · <span class="vid">ST03-010</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-091" data-diff="added" style="border-color: #c5302c;" title="GD02-091 — Haman Karn (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-091.webp?251024" alt="Haman Karn" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L5</span><span class="stat">2/1</span></div>
+            <span class="name">Haman Karn</span>
+            <span class="ctype">PILOT · <span class="vid">GD02-091</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-093" data-diff="kept" style="border-color: #c5302c;" title="GD01-093 — Marida Cruz (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-093.webp?250711" alt="Marida Cruz" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L4</span><span class="stat">2/1</span></div>
+            <span class="name">Marida Cruz</span>
+            <span class="ctype">PILOT · <span class="vid">GD01-093</span></span>
+          </div>
+        </div></div></section><section><h2>COMMANDs (10)</h2><div class="grid">
+        <div class="card" data-cardbase="GD01-112" data-diff="kept" style="border-color: #c5302c;" title="GD01-112 — Extreme Hatred (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-112.webp?250711" alt="Extreme Hatred" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L6</span><span class="stat">1/0</span></div>
+            <span class="name">Extreme Hatred</span>
+            <span class="ctype">COMMAND · <span class="vid">GD01-112</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-107" data-diff="increased" style="border-color: #c5302c;" title="GD02-107 — All-Range Attack (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-107.webp?251024" alt="All-Range Attack" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L4</span></div>
+            <span class="name">All-Range Attack</span>
+            <span class="ctype">COMMAND · <span class="vid">GD02-107</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-013" data-diff="added" style="border-color: #c5302c;" title="ST03-013 — Close Combat (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-013.webp?250711" alt="Close Combat" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L2</span></div>
+            <span class="name">Close Combat</span>
+            <span class="ctype">COMMAND · <span class="vid">ST03-013</span></span>
+          </div>
+        </div></div></section><section><h2>BASEs (4)</h2><div class="grid">
+        <div class="card" data-cardbase="ST03-015" data-diff="kept" style="border-color: #c5302c;" title="ST03-015 — Rewloola (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-015.webp?250711" alt="Rewloola" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">-/5</span></div>
+            <span class="name">Rewloola</span>
+            <span class="ctype">BASE · <span class="vid">ST03-015</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-128" data-diff="added" style="border-color: #c5302c;" title="GD01-128 — Mining Asteroid Palau (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-128.webp?250711" alt="Mining Asteroid Palau" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L2</span><span class="stat">-/6</span></div>
+            <span class="name">Mining Asteroid Palau</span>
+            <span class="ctype">BASE · <span class="vid">GD01-128</span></span>
+          </div>
+        </div></div></section><section><h2>Resource (10)</h2><div class="grid">
+        <div class="card" data-cardbase="R-001" data-diff="kept" style="border-color: #888;" title="R-001 — Resource (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/R-001.webp" alt="Resource" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x10</span>
+            <span class="diff-tag"></span>
+            <div class="chips"></div>
+            <span class="name">Resource</span>
+            <span class="ctype">RESOURCE · <span class="vid">R-001</span></span>
+          </div>
+        </div></div></section><section class="removed-section"><h2>Tagliati rispetto a "Red + White splash"</h2><div class="grid grid-removed">
+        <div class="card" data-cardbase="ST01-008" data-diff="removed" style="border-color: #d9d9d9;" title="ST01-008 — Demi Trainer (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST01-008.webp" alt="Demi Trainer" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L1</span><span class="stat">1/1</span></div>
+            <span class="name">Demi Trainer</span>
+            <span class="ctype">UNIT · <span class="vid">ST01-008</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-079" data-diff="removed" style="border-color: #d9d9d9;" title="GD02-079 — Rick Dias (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-079.webp?251024" alt="Rick Dias" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">3/3</span></div>
+            <span class="name">Rick Dias</span>
+            <span class="ctype">UNIT · <span class="vid">GD02-079</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST04-010" data-diff="removed" style="border-color: #d9d9d9;" title="ST04-010 — Kira Yamato (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-010.webp" alt="Kira Yamato" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L4</span><span class="stat">2/1</span></div>
+            <span class="name">Kira Yamato</span>
+            <span class="ctype">PILOT · <span class="vid">ST04-010</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-118" data-diff="removed" style="border-color: #d9d9d9;" title="GD01-118 — Overflowing Affection (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-118.webp" alt="Overflowing Affection" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L2</span></div>
+            <span class="name">Overflowing Affection</span>
+            <span class="ctype">COMMAND · <span class="vid">GD01-118</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST04-013" data-diff="removed" style="border-color: #d9d9d9;" title="ST04-013 — Hawk of Endymion (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-013.webp" alt="Hawk of Endymion" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L2</span><span class="stat">1/0</span></div>
+            <span class="name">Hawk of Endymion</span>
+            <span class="ctype">COMMAND · <span class="vid">ST04-013</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-129" data-diff="removed" style="border-color: #d9d9d9;" title="GD02-129 — Argama (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-129.webp?251024" alt="Argama" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L3</span><span class="stat">-/5</span></div>
+            <span class="name">Argama</span>
+            <span class="ctype">BASE · <span class="vid">GD02-129</span></span>
+          </div>
+        </div></div></section></main>
+</div>
+
+<div class="deck-pane" data-deck="white-splash">
+  <header>
+    <h1>Phantom Aria Frontal — White Guard <span class="variant-tag">Red + White splash</span></h1>
+    <p class="tagline">Splash bianco difensivo: Blocker, draw, soft-removal. Più resistente vs rush e control.</p>
+    <div class="stats">
+      <div class="stat-box">Main <b>50</b> &middot; Resource <b>10</b></div>
+      <div class="stat-box">Avg cost <b>2.28</b></div>
+    </div>
+    <div style="margin-bottom:8px"><b style="color:var(--muted)">Colori:</b> <span class="chip" style="border-left:3px solid #c5302c">Red: <b>36</b></span> <span class="chip" style="border-left:3px solid #d9d9d9">White: <b>14</b></span></div>
+    <div style="margin-bottom:8px"><b style="color:var(--muted)">Tipi:</b> <span class="chip">UNIT: <b>28</b></span> <span class="chip">PILOT: <b>8</b></span> <span class="chip">COMMAND: <b>10</b></span> <span class="chip">BASE: <b>4</b></span></div>
+    <div style="margin-bottom:16px"><b style="color:var(--muted)">Top traits:</b> <span class="chip">Neo Zeon: <b>30</b></span> <span class="chip">Cyber-Newtype: <b>6</b></span> <span class="chip">Academy: <b>4</b></span> <span class="chip">AEUG: <b>4</b></span> <span class="chip">Earth Alliance: <b>4</b></span> <span class="chip">Zeon: <b>4</b></span></div>
+    <div class="curve"><div class="bar-col"><div class="bar" style="height:4px"></div><div class="bar-n"></div><div class="bar-c">0</div></div><div class="bar-col"><div class="bar" style="height:140px"></div><div class="bar-n">22</div><div class="bar-c">1</div></div><div class="bar-col"><div class="bar" style="height:101px"></div><div class="bar-n">16</div><div class="bar-c">2</div></div><div class="bar-col"><div class="bar" style="height:25px"></div><div class="bar-n">4</div><div class="bar-c">3</div></div><div class="bar-col"><div class="bar" style="height:4px"></div><div class="bar-n"></div><div class="bar-c">4</div></div><div class="bar-col"><div class="bar" style="height:25px"></div><div class="bar-n">4</div><div class="bar-c">5</div></div><div class="bar-col"><div class="bar" style="height:12px"></div><div class="bar-n">2</div><div class="bar-c">6</div></div><div class="bar-col"><div class="bar" style="height:4px"></div><div class="bar-n"></div><div class="bar-c">7</div></div><div class="bar-col"><div class="bar" style="height:12px"></div><div class="bar-n">2</div><div class="bar-c">8</div></div></div>
+  </header>
+  <main><section><h2>UNITs (28)</h2><div class="grid">
+        <div class="card" data-cardbase="GD04-033" data-diff="kept" style="border-color: #c5302c;" title="GD04-033 — Neo Zeong (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-033.webp" alt="Neo Zeong" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">8</span><span class="lvl">L9</span><span class="stat">6/7</span></div>
+            <span class="name">Neo Zeong</span>
+            <span class="ctype">UNIT · <span class="vid">GD04-033</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-001" data-diff="kept" style="border-color: #c5302c;" title="ST03-001 — Sinanju (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-001.webp?250711" alt="Sinanju" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">5</span><span class="lvl">L6</span><span class="stat">5/4</span></div>
+            <span class="name">Sinanju</span>
+            <span class="ctype">UNIT · <span class="vid">ST03-001</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD04-039" data-diff="kept" style="border-color: #c5302c;" title="GD04-039 — Rozen Zulu (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-039.webp" alt="Rozen Zulu" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">6</span><span class="lvl">L4</span><span class="stat">4/4</span></div>
+            <span class="name">Rozen Zulu</span>
+            <span class="ctype">UNIT · <span class="vid">GD04-039</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD04-040" data-diff="kept" style="border-color: #c5302c;" title="GD04-040 — Schuzrum-Galluss (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-040.webp" alt="Schuzrum-Galluss" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L4</span><span class="stat">4/3</span></div>
+            <span class="name">Schuzrum-Galluss</span>
+            <span class="ctype">UNIT · <span class="vid">GD04-040</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-051" data-diff="kept" style="border-color: #c5302c;" title="GD01-051 — Kshatriya (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-051.webp?250711" alt="Kshatriya" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L4</span><span class="stat">3/4</span></div>
+            <span class="name">Kshatriya</span>
+            <span class="ctype">UNIT · <span class="vid">GD01-051</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-003" data-diff="decreased" style="border-color: #c5302c;" title="ST03-003 — Geara Zulu (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-003.webp?250711" alt="Geara Zulu" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">3/2</span></div>
+            <span class="name">Geara Zulu</span>
+            <span class="ctype">UNIT · <span class="vid">ST03-003</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-002" data-diff="kept" style="border-color: #c5302c;" title="ST03-002 — Angelo&#x27;s Geara Zulu (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-002.webp?250711" alt="Angelo&#x27;s Geara Zulu" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">3</span><span class="lvl">L4</span><span class="stat">3/3</span></div>
+            <span class="name">Angelo&#x27;s Geara Zulu</span>
+            <span class="ctype">UNIT · <span class="vid">ST03-002</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST01-008" data-diff="added" style="border-color: #d9d9d9;" title="ST01-008 — Demi Trainer (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST01-008.webp" alt="Demi Trainer" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L1</span><span class="stat">1/1</span></div>
+            <span class="name">Demi Trainer</span>
+            <span class="ctype">UNIT · <span class="vid">ST01-008</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-079" data-diff="added" style="border-color: #d9d9d9;" title="GD02-079 — Rick Dias (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-079.webp?251024" alt="Rick Dias" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">3/3</span></div>
+            <span class="name">Rick Dias</span>
+            <span class="ctype">UNIT · <span class="vid">GD02-079</span></span>
+          </div>
+        </div></div></section><section><h2>PILOTs (8)</h2><div class="grid">
+        <div class="card" data-cardbase="ST03-010" data-diff="kept" style="border-color: #c5302c;" title="ST03-010 — Full Frontal (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-010.webp?250711" alt="Full Frontal" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L6</span><span class="stat">2/2</span></div>
+            <span class="name">Full Frontal</span>
+            <span class="ctype">PILOT · <span class="vid">ST03-010</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-093" data-diff="kept" style="border-color: #c5302c;" title="GD01-093 — Marida Cruz (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-093.webp?250711" alt="Marida Cruz" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L4</span><span class="stat">2/1</span></div>
+            <span class="name">Marida Cruz</span>
+            <span class="ctype">PILOT · <span class="vid">GD01-093</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST04-010" data-diff="added" style="border-color: #d9d9d9;" title="ST04-010 — Kira Yamato (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-010.webp" alt="Kira Yamato" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L4</span><span class="stat">2/1</span></div>
+            <span class="name">Kira Yamato</span>
+            <span class="ctype">PILOT · <span class="vid">ST04-010</span></span>
+          </div>
+        </div></div></section><section><h2>COMMANDs (10)</h2><div class="grid">
+        <div class="card" data-cardbase="GD01-112" data-diff="kept" style="border-color: #c5302c;" title="GD01-112 — Extreme Hatred (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-112.webp?250711" alt="Extreme Hatred" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x4</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L6</span><span class="stat">1/0</span></div>
+            <span class="name">Extreme Hatred</span>
+            <span class="ctype">COMMAND · <span class="vid">GD01-112</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-107" data-diff="decreased" style="border-color: #c5302c;" title="GD02-107 — All-Range Attack (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-107.webp?251024" alt="All-Range Attack" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L4</span></div>
+            <span class="name">All-Range Attack</span>
+            <span class="ctype">COMMAND · <span class="vid">GD02-107</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-118" data-diff="added" style="border-color: #d9d9d9;" title="GD01-118 — Overflowing Affection (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-118.webp" alt="Overflowing Affection" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L2</span></div>
+            <span class="name">Overflowing Affection</span>
+            <span class="ctype">COMMAND · <span class="vid">GD01-118</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST04-013" data-diff="added" style="border-color: #d9d9d9;" title="ST04-013 — Hawk of Endymion (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-013.webp" alt="Hawk of Endymion" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L2</span><span class="stat">1/0</span></div>
+            <span class="name">Hawk of Endymion</span>
+            <span class="ctype">COMMAND · <span class="vid">ST04-013</span></span>
+          </div>
+        </div></div></section><section><h2>BASEs (4)</h2><div class="grid">
+        <div class="card" data-cardbase="ST03-015" data-diff="kept" style="border-color: #c5302c;" title="ST03-015 — Rewloola (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-015.webp?250711" alt="Rewloola" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">-/5</span></div>
+            <span class="name">Rewloola</span>
+            <span class="ctype">BASE · <span class="vid">ST03-015</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-129" data-diff="added" style="border-color: #d9d9d9;" title="GD02-129 — Argama (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-129.webp?251024" alt="Argama" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L3</span><span class="stat">-/5</span></div>
+            <span class="name">Argama</span>
+            <span class="ctype">BASE · <span class="vid">GD02-129</span></span>
+          </div>
+        </div></div></section><section><h2>Resource (10)</h2><div class="grid">
+        <div class="card" data-cardbase="R-001" data-diff="kept" style="border-color: #888;" title="R-001 — Resource (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/R-001.webp" alt="Resource" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x10</span>
+            <span class="diff-tag"></span>
+            <div class="chips"></div>
+            <span class="name">Resource</span>
+            <span class="ctype">RESOURCE · <span class="vid">R-001</span></span>
+          </div>
+        </div></div></section><section class="removed-section"><h2>Tagliati rispetto a "Mono-Red"</h2><div class="grid grid-removed">
+        <div class="card" data-cardbase="GD02-036" data-diff="removed" style="border-color: #c5302c;" title="GD02-036 — Qubeley (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-036.webp?251024" alt="Qubeley" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">5</span><span class="lvl">L7</span><span class="stat">5/5</span></div>
+            <span class="name">Qubeley</span>
+            <span class="ctype">UNIT · <span class="vid">GD02-036</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-056" data-diff="removed" style="border-color: #c5302c;" title="GD01-056 — Geara Doga (Sleeves) (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-056.webp?250711" alt="Geara Doga (Sleeves)" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L3</span><span class="stat">2/3</span></div>
+            <span class="name">Geara Doga (Sleeves)</span>
+            <span class="ctype">UNIT · <span class="vid">GD01-056</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD02-091" data-diff="removed" style="border-color: #c5302c;" title="GD02-091 — Haman Karn (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-091.webp?251024" alt="Haman Karn" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L5</span><span class="stat">2/1</span></div>
+            <span class="name">Haman Karn</span>
+            <span class="ctype">PILOT · <span class="vid">GD02-091</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="ST03-013" data-diff="removed" style="border-color: #c5302c;" title="ST03-013 — Close Combat (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-013.webp?250711" alt="Close Combat" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">2</span><span class="lvl">L2</span></div>
+            <span class="name">Close Combat</span>
+            <span class="ctype">COMMAND · <span class="vid">ST03-013</span></span>
+          </div>
+        </div>
+        <div class="card" data-cardbase="GD01-128" data-diff="removed" style="border-color: #c5302c;" title="GD01-128 — Mining Asteroid Palau (clicca per ingrandire)">
+          <div class="thumb"><img src="https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-128.webp?250711" alt="Mining Asteroid Palau" loading="lazy"></div>
+          <div class="meta">
+            <span class="count">x2</span>
+            <span class="diff-tag"></span>
+            <div class="chips"><span class="cost">1</span><span class="lvl">L2</span><span class="stat">-/6</span></div>
+            <span class="name">Mining Asteroid Palau</span>
+            <span class="ctype">BASE · <span class="vid">GD01-128</span></span>
+          </div>
+        </div></div></section></main>
+</div>
+
+<div id="lightbox" class="lightbox" role="dialog" aria-modal="true">
+  <div class="lightbox-inner" role="document">
+    <button class="lightbox-close" aria-label="Chiudi">&times;</button>
+    <div class="lb-img-wrap">
+      <div class="lb-tabs" id="lb-tabs" role="tablist" aria-label="Varianti / Alt-art"></div>
+      <div class="lb-img"><img id="lb-img" src="" alt=""></div>
+      <div class="lb-img-actions">
+        <button id="lb-reset" class="lb-reset" hidden>↺ Reset al base</button>
+      </div>
+    </div>
+    <div class="lb-info">
+      <h2 id="lb-name"></h2>
+      <div class="lb-id"><span id="lb-ctype"></span> &middot; <span id="lb-vid"></span> &middot; <span id="lb-set"></span></div>
+      <div class="lb-chips" id="lb-chips"></div>
+      <div class="lb-line" id="lb-trait" style="display:none"></div>
+      <div class="lb-line" id="lb-link" style="display:none"></div>
+      <div class="lb-effect" id="lb-effect"></div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Click su una carta per ingrandirla / leggere l'effetto / scegliere alt-art.
+  Le scelte di variante sono salvate in localStorage.
+  Card images via images.weserv.nl proxy (sorgente: gundam-gcg.com).
+</footer>
+
+<script id="card-data" type="application/json">{"GD02-107": {"name": "All-Range Attack", "card_type": "COMMAND", "color": "Red", "cost": 2, "level": 4, "ap": null, "hp": null, "trait": "-", "link": "-", "effect": "【Burst】Choose 1 enemy Unit. Deal 1 damage to it.\n【Main】Deal 1 damage to all enemy Units other than Link Units.", "set_name": "Dual Impact [GD02]", "variants": [{"id": "GD02-107", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-107.webp?251024", "rarity": "R", "set_name": "Dual Impact [GD02]"}, {"id": "GD02-107-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-107_p1.webp?251024", "rarity": "R                +", "set_name": "Dual Impact [GD02]"}]}, "GD02-079": {"name": "Rick Dias", "card_type": "UNIT", "color": "White", "cost": 2, "level": 3, "ap": 3, "hp": 3, "trait": "(AEUG)", "link": "-", "effect": "<Blocker> (Rest this Unit to change the attack target to it.)", "set_name": "Dual Impact [GD02]", "variants": [{"id": "GD02-079", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-079.webp?251024", "rarity": "C", "set_name": "Dual Impact [GD02]"}]}, "GD01-056": {"name": "Geara Doga (Sleeves)", "card_type": "UNIT", "color": "Red", "cost": 2, "level": 3, "ap": 2, "hp": 3, "trait": "(Neo Zeon)", "link": "-", "effect": "【Destroyed】Choose 1 enemy Unit with 5 or less AP. Deal 1 damage to it.", "set_name": "Newtype Rising [GD01]", "variants": [{"id": "GD01-056", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-056.webp?250711", "rarity": "C", "set_name": "Newtype Rising [GD01]"}]}, "GD01-128": {"name": "Mining Asteroid Palau", "card_type": "BASE", "color": "Red", "cost": 1, "level": 2, "ap": null, "hp": 6, "trait": "(Neo Zeon) (Stronghold)", "link": "-", "effect": "【Burst】Deploy this card.\n【Deploy】Add 1 of your Shields to your hand.", "set_name": "Newtype Rising [GD01]", "variants": [{"id": "GD01-128", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-128.webp?250711", "rarity": "C", "set_name": "Newtype Rising [GD01]"}]}, "ST03-003": {"name": "Geara Zulu", "card_type": "UNIT", "color": "Red", "cost": 2, "level": 3, "ap": 3, "hp": 2, "trait": "(Neo Zeon)", "link": "(Neo Zeon) Trait", "effect": "-", "set_name": "Zeon's Rush [ST03]", "variants": [{"id": "ST03-003", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-003.webp?250711", "rarity": "C", "set_name": "Zeon's Rush [ST03]"}, {"id": "ST03-003-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-003_p1.webp?250711", "rarity": "C                +", "set_name": "Zeon's Rush [ST03]"}]}, "ST03-013": {"name": "Close Combat", "card_type": "COMMAND", "color": "Red", "cost": 2, "level": 2, "ap": null, "hp": null, "trait": "-", "link": "-", "effect": "【Burst】Activate this card's 【Main】.\n【Main】/【Action】Choose 1 enemy Unit. Deal 2 damage to it.", "set_name": "Zeon's Rush [ST03]", "variants": [{"id": "ST03-013", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-013.webp?250711", "rarity": "C", "set_name": "Zeon's Rush [ST03]"}, {"id": "ST03-013-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-013_p1.webp?250711", "rarity": "C                +", "set_name": "Zeon's Rush [ST03]"}, {"id": "ST03-013-p3", "label": "alt 3", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-013_p3.webp?251024", "rarity": "C", "set_name": "Clan Unity [ST06]"}, {"id": "ST03-013-p4", "label": "alt 4", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-013_p4.webp?251024", "rarity": "C                +", "set_name": "Clan Unity [ST06]"}]}, "ST01-008": {"name": "Demi Trainer", "card_type": "UNIT", "color": "White", "cost": 1, "level": 1, "ap": 1, "hp": 1, "trait": "(Academy)", "link": "-", "effect": "<Blocker> (Rest this Unit to change the attack target to it.)", "set_name": "Beta", "variants": [{"id": "ST01-008", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST01-008.webp", "rarity": "C", "set_name": "Beta"}, {"id": "ST01-008-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST01-008_p1.webp?250711", "rarity": "C                +", "set_name": "Heroic Beginnings [ST01]"}]}, "ST03-010": {"name": "Full Frontal", "card_type": "PILOT", "color": "Red", "cost": 1, "level": 6, "ap": 2, "hp": 2, "trait": "(Neo Zeon) (Cyber-Newtype)", "link": "-", "effect": "【Burst】Add this card to your hand.\n【When Paired】You may deploy 1 (Neo Zeon)/(Zeon) Unit card that is Lv.4 or lower from your hand.", "set_name": "Zeon's Rush [ST03]", "variants": [{"id": "ST03-010", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-010.webp?250711", "rarity": "C", "set_name": "Zeon's Rush [ST03]"}, {"id": "ST03-010-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-010_p1.webp?250711", "rarity": "C                +", "set_name": "Zeon's Rush [ST03]"}]}, "GD01-118": {"name": "Overflowing Affection", "card_type": "COMMAND", "color": "White", "cost": 1, "level": 2, "ap": null, "hp": null, "trait": "-", "link": "-", "effect": "【Main】Draw 2. Then, discard 1.", "set_name": "Beta", "variants": [{"id": "GD01-118", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-118.webp", "rarity": "U", "set_name": "Beta"}, {"id": "GD01-118-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-118_p1.webp", "rarity": "U                +", "set_name": "Beta"}]}, "ST03-002": {"name": "Angelo's Geara Zulu", "card_type": "UNIT", "color": "Red", "cost": 3, "level": 4, "ap": 3, "hp": 3, "trait": "(Neo Zeon)", "link": "[Angelo Sauper]", "effect": "【Activate･Main】<Support 2> (Rest this Unit. 1 other friendly Unit gets AP+(specified amount) during this turn.)", "set_name": "Zeon's Rush [ST03]", "variants": [{"id": "ST03-002", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-002.webp?250711", "rarity": "C", "set_name": "Zeon's Rush [ST03]"}, {"id": "ST03-002-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-002_p1.webp?250711", "rarity": "C                +", "set_name": "Zeon's Rush [ST03]"}]}, "GD04-033": {"name": "Neo Zeong", "card_type": "UNIT", "color": "Red", "cost": 8, "level": 9, "ap": 6, "hp": 7, "trait": "(Neo Zeon)", "link": "[Full Frontal]", "effect": "When this Unit or one of your (Neo Zeon) Units is deployed, choose 1 enemy Unit. Deal 3 damage to it. 【During Link】All your Units gain (Neo Zeon).", "set_name": "Phantom Aria [GD04]", "variants": [{"id": "GD04-033", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-033.webp", "rarity": "LR", "set_name": "Phantom Aria [GD04]"}]}, "ST04-013": {"name": "Hawk of Endymion", "card_type": "COMMAND", "color": "White", "cost": 1, "level": 2, "ap": 1, "hp": 0, "trait": "(Earth Alliance)", "link": "-", "effect": "【Main】/【Action】Choose 1 enemy Unit with 3 or less HP. Return it to its owner's hand.\n【Pilot】[Mu La Flaga]", "set_name": "Beta", "variants": [{"id": "ST04-013", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-013.webp", "rarity": "C", "set_name": "Beta"}, {"id": "ST04-013-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-013_p1.webp?250711", "rarity": "C                +", "set_name": "SEED Strike [ST04]"}]}, "GD02-091": {"name": "Haman Karn", "card_type": "PILOT", "color": "Red", "cost": 1, "level": 5, "ap": 2, "hp": 1, "trait": "(Neo Zeon) (Newtype)", "link": "-", "effect": "【Burst】Add this card to your hand.\n【When Paired】If this Unit is red, choose 1 enemy Unit whose Lv. is equal to or lower than this Unit. Deal 1 damage to it.", "set_name": "Dual Impact [GD02]", "variants": [{"id": "GD02-091", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-091.webp?251024", "rarity": "R", "set_name": "Dual Impact [GD02]"}, {"id": "GD02-091-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-091_p1.webp?251024", "rarity": "R                +", "set_name": "Dual Impact [GD02]"}]}, "GD01-051": {"name": "Kshatriya", "card_type": "UNIT", "color": "Red", "cost": 2, "level": 4, "ap": 3, "hp": 4, "trait": "(Neo Zeon)", "link": "(Cyber-Newtype) Trait", "effect": "-", "set_name": "Newtype Rising [GD01]", "variants": [{"id": "GD01-051", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-051.webp?250711", "rarity": "U", "set_name": "Newtype Rising [GD01]"}]}, "GD04-040": {"name": "Schuzrum-Galluss", "card_type": "UNIT", "color": "Red", "cost": 2, "level": 4, "ap": 4, "hp": 3, "trait": "(Neo Zeon)", "link": "(Neo Zeon) Trait", "effect": null, "set_name": "Phantom Aria [GD04]", "variants": [{"id": "GD04-040", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-040.webp", "rarity": "U", "set_name": "Phantom Aria [GD04]"}]}, "ST03-015": {"name": "Rewloola", "card_type": "BASE", "color": "Red", "cost": 2, "level": 3, "ap": null, "hp": 5, "trait": "(Neo Zeon) (Warship)", "link": "-", "effect": "【Burst】Deploy this card.\n【Deploy】Add 1 of your Shields to your hand. Then, choose 1 enemy Unit with 5 or less AP. Deal 1 damage to it.", "set_name": "Zeon's Rush [ST03]", "variants": [{"id": "ST03-015", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-015.webp?250711", "rarity": "C", "set_name": "Zeon's Rush [ST03]"}, {"id": "ST03-015-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-015_p1.webp?250711", "rarity": "C                +", "set_name": "Zeon's Rush [ST03]"}]}, "GD02-129": {"name": "Argama", "card_type": "BASE", "color": "White", "cost": 1, "level": 3, "ap": null, "hp": 5, "trait": "(AEUG) (Warship)", "link": "-", "effect": "【Burst】Deploy this card.\n【Deploy】Add 1 of your Shields to your hand.\n\nThis Base can't receive enemy effect damage.", "set_name": "Dual Impact [GD02]", "variants": [{"id": "GD02-129", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-129.webp?251024", "rarity": "R", "set_name": "Dual Impact [GD02]"}, {"id": "GD02-129-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-129_p1.webp?251024", "rarity": "R                +", "set_name": "Dual Impact [GD02]"}]}, "R-001": {"name": "Resource", "card_type": "RESOURCE", "color": "-", "cost": null, "level": null, "ap": null, "hp": null, "trait": "-", "link": "-", "effect": "(Rest a Resource when paying a cost.)", "set_name": "Beta", "variants": [{"id": "R-001", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/R-001.webp", "rarity": "C", "set_name": "Beta"}, {"id": "R-001-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/R-001_p1.webp", "rarity": "C                +", "set_name": "Beta"}, {"id": "R-001-p2", "label": "alt 2", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/R-001_p2.webp?250711", "rarity": "C", "set_name": "Zeon's Rush [ST03]"}, {"id": "R-001-p3", "label": "alt 3", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/R-001_p3.webp?250711", "rarity": "C", "set_name": "SEED Strike [ST04]"}]}, "GD01-112": {"name": "Extreme Hatred", "card_type": "COMMAND", "color": "Red", "cost": 1, "level": 6, "ap": 1, "hp": 0, "trait": "(Zeon) (Newtype)", "link": "-", "effect": "【Main】Choose 2 of your active Units. Rest them. If you do, choose 1 enemy Unit. Deal 3 damage to it.\n【Pilot】[Loni Garvey]", "set_name": "Newtype Rising [GD01]", "variants": [{"id": "GD01-112", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-112.webp?250711", "rarity": "R", "set_name": "Newtype Rising [GD01]"}]}, "GD02-036": {"name": "Qubeley", "card_type": "UNIT", "color": "Red", "cost": 5, "level": 7, "ap": 5, "hp": 5, "trait": "(Neo Zeon)", "link": "[Haman Karn]", "effect": "【When Linked】This Unit gains <Suppression> during this turn.\n\n(Damage to Shields by an attack is dealt to the first 2 cards simultaneously.)\n【During Pair･(Neo Zeon) Pilot】【Attack】Choose 1 damaged enemy Unit. Deal 2 damage to it.", "set_name": "Dual Impact [GD02]", "variants": [{"id": "GD02-036", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-036.webp?251024", "rarity": "LR", "set_name": "Dual Impact [GD02]"}, {"id": "GD02-036-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD02-036_p1.webp?251024", "rarity": "LR                +", "set_name": "Dual Impact [GD02]"}]}, "GD04-039": {"name": "Rozen Zulu", "card_type": "UNIT", "color": "Red", "cost": 6, "level": 4, "ap": 4, "hp": 4, "trait": "(Neo Zeon)", "link": "[Angelo Sauper]", "effect": "If there are 8 or more (Neo Zeon) cards in your trash, this card in your hand gets cost -4. 【Deploy】Choose 1 enemy Unit. Deal 1 damage to it. If it has , deal 3 damage instead.", "set_name": "Phantom Aria [GD04]", "variants": [{"id": "GD04-039", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD04-039.webp", "rarity": "U", "set_name": "Phantom Aria [GD04]"}]}, "ST04-010": {"name": "Kira Yamato", "card_type": "PILOT", "color": "White", "cost": 1, "level": 4, "ap": 2, "hp": 1, "trait": "(Earth Alliance) (Coordinator)", "link": "-", "effect": "【Burst】Add this card to your hand.\n【Attack】Choose 1 enemy Unit. It gets AP-2 during this battle.", "set_name": "Beta", "variants": [{"id": "ST04-010", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-010.webp", "rarity": "C", "set_name": "Beta"}, {"id": "ST04-010-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST04-010_p1.webp?250711", "rarity": "C                +", "set_name": "SEED Strike [ST04]"}]}, "ST03-001": {"name": "Sinanju", "card_type": "UNIT", "color": "Red", "cost": 5, "level": 6, "ap": 5, "hp": 4, "trait": "(Neo Zeon)", "link": "[Full Frontal]", "effect": "【During Pair】This Unit gains <High-Maneuver>.\n\n(This Unit can't be blocked.)\nDuring your turn, when this Unit destroys an enemy shield area card with battle damage, choose 1 enemy Unit. Deal 2 damage to it.", "set_name": "Zeon's Rush [ST03]", "variants": [{"id": "ST03-001", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-001.webp?250711", "rarity": "LR", "set_name": "Zeon's Rush [ST03]"}, {"id": "ST03-001-p1", "label": "alt 1", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/ST03-001_p1.webp?250711", "rarity": "LR                +", "set_name": "Zeon's Rush [ST03]"}]}, "GD01-093": {"name": "Marida Cruz", "card_type": "PILOT", "color": "Red", "cost": 1, "level": 4, "ap": 2, "hp": 1, "trait": "(Neo Zeon) (Cyber-Newtype)", "link": "-", "effect": "【Burst】Add this card to your hand.\n【During Link】【Attack】Choose 1 enemy Unit whose Lv. is equal to or lower than this Unit. Deal 1 damage to it.", "set_name": "Newtype Rising [GD01]", "variants": [{"id": "GD01-093", "label": "base", "image_url": "https://images.weserv.nl/?url=www.gundam-gcg.com/en/images/cards/card/GD01-093.webp?250711", "rarity": "R", "set_name": "Newtype Rising [GD01]"}]}}</script>
+<script>
+(function() {
+  const CARD_DATA = JSON.parse(document.getElementById('card-data').textContent);
+  const LS_PREFIX = 'cardvariant:';
+
+  function getChoice(baseId) {
+    return localStorage.getItem(LS_PREFIX + baseId) || baseId;
+  }
+  function setChoice(baseId, variantId) {
+    if (variantId === baseId) localStorage.removeItem(LS_PREFIX + baseId);
+    else localStorage.setItem(LS_PREFIX + baseId, variantId);
+  }
+  function getVariant(baseId, variantId) {
+    const data = CARD_DATA[baseId];
+    if (!data) return null;
+    return data.variants.find(v => v.id === variantId) || data.variants[0];
+  }
+
+  function applyVariantToThumbs(baseId) {
+    const data = CARD_DATA[baseId];
+    if (!data) return;
+    const choiceId = getChoice(baseId);
+    const variant = getVariant(baseId, choiceId);
+    if (!variant) return;
+    const cards = document.querySelectorAll('.card[data-cardbase="' + cssEscape(baseId) + '"]');
+    cards.forEach(card => {
+      const img = card.querySelector('.thumb img');
+      if (img) img.src = variant.image_url;
+      const vid = card.querySelector('.vid');
+      if (vid) vid.textContent = variant.id;
+      card.classList.toggle('has-alt-active', choiceId !== baseId);
+    });
+  }
+
+  function cssEscape(s) {
+    if (window.CSS && CSS.escape) return CSS.escape(s);
+    return s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+  }
+
+  // Restore choices on load
+  Object.keys(CARD_DATA).forEach(applyVariantToThumbs);
+
+  // Toggle bar
+  const buttons = document.querySelectorAll('.toggle-btn');
+  buttons.forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.target;
+    document.body.dataset.active = k;
+    buttons.forEach(x => x.classList.toggle('active', x.dataset.target === k));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }));
+
+  // Lightbox
+  const lb = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lb-img');
+  const lbName = document.getElementById('lb-name');
+  const lbCtype = document.getElementById('lb-ctype');
+  const lbVid = document.getElementById('lb-vid');
+  const lbSet = document.getElementById('lb-set');
+  const lbChips = document.getElementById('lb-chips');
+  const lbTrait = document.getElementById('lb-trait');
+  const lbLink = document.getElementById('lb-link');
+  const lbEffect = document.getElementById('lb-effect');
+  const lbTabs = document.getElementById('lb-tabs');
+  const lbReset = document.getElementById('lb-reset');
+  let currentBase = null;
+
+  function chipHTML(label, value, klass) {
+    if (value === null || value === undefined || value === '') return '';
+    return '<span class="' + klass + '">' + label + value + '</span>';
+  }
+
+  function openLightbox(baseId) {
+    const data = CARD_DATA[baseId];
+    if (!data) return;
+    currentBase = baseId;
+    const choice = getChoice(baseId);
+    const variant = getVariant(baseId, choice);
+    lbImg.src = variant.image_url;
+    lbImg.alt = data.name;
+    lbName.textContent = data.name;
+    lbCtype.textContent = data.card_type || '';
+    lbVid.textContent = variant.id;
+    lbSet.textContent = variant.set_name || '';
+    lbChips.innerHTML =
+      chipHTML('Cost ', data.cost, 'cost') +
+      chipHTML('L', data.level, 'lvl') +
+      ((data.ap !== null && data.ap !== undefined) || (data.hp !== null && data.hp !== undefined)
+        ? '<span class="stat">' + (data.ap ?? '-') + '/' + (data.hp ?? '-') + '</span>'
+        : '') +
+      (variant.rarity ? '<span class="chip">' + variant.rarity + '</span>' : '');
+    if (data.trait) {
+      lbTrait.style.display = ''; lbTrait.innerHTML = '<b>Trait:</b> ' + escapeHtml(data.trait);
+    } else { lbTrait.style.display = 'none'; }
+    if (data.link) {
+      lbLink.style.display = ''; lbLink.innerHTML = '<b>Link:</b> ' + escapeHtml(data.link);
+    } else { lbLink.style.display = 'none'; }
+    lbEffect.textContent = data.effect || '(nessun effetto testuale)';
+
+    // Variant tabs (above the image)
+    if (data.variants.length > 1) {
+      lbTabs.style.display = '';
+      lbTabs.innerHTML = data.variants.map(v => {
+        const rarityChip = v.rarity ? '<span class="rarity-mini">' + escapeHtml(v.rarity) + '</span>' : '';
+        return '<button class="lb-tab' + (v.id === choice ? ' active' : '') +
+          '" role="tab" aria-selected="' + (v.id === choice ? 'true' : 'false') +
+          '" data-variant-id="' + escapeAttr(v.id) + '">' +
+          escapeHtml(v.label) + rarityChip + '</button>';
+      }).join('');
+      lbTabs.querySelectorAll('.lb-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          const vid = tab.dataset.variantId;
+          if (vid === getChoice(baseId)) return;
+          setChoice(baseId, vid);
+          applyVariantToThumbs(baseId);
+          openLightbox(baseId);
+        });
+      });
+      lbReset.hidden = (choice === baseId);
+    } else {
+      lbTabs.style.display = 'none';
+      lbReset.hidden = true;
+    }
+    lb.classList.add('open');
+  }
+  function closeLightbox() { lb.classList.remove('open'); currentBase = null; }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function escapeAttr(s) { return escapeHtml(s); }
+
+  document.querySelectorAll('.card').forEach(card => {
+    card.addEventListener('click', () => {
+      const baseId = card.dataset.cardbase;
+      if (baseId && CARD_DATA[baseId]) openLightbox(baseId);
+    });
+  });
+
+  lb.addEventListener('click', e => {
+    if (e.target === lb || e.target.classList.contains('lightbox-close')) closeLightbox();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && lb.classList.contains('open')) closeLightbox();
+  });
+  lbReset.addEventListener('click', () => {
+    if (!currentBase) return;
+    setChoice(currentBase, currentBase);
+    applyVariantToThumbs(currentBase);
+    openLightbox(currentBase);
+  });
+})();
+</script>
+
+</body>
+</html>
